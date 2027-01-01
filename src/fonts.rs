@@ -11,6 +11,45 @@ pub struct Font {
     pub path: String,
     /// .ttc/.otc files hold several fonts; CapCut support for them is unverified.
     pub collection: bool,
+    pub sizing: Sizing,
+}
+
+/// How CapCut turns a caption size into letters for one font. Plain on Windows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sizing {
+    /// How large CapCut draws the font, compared with the same size on a web page. The preview
+    /// uses it to show the sizes the captions will really have.
+    pub drawn: f64,
+    /// What a size is multiplied by in the project, to make up for a mistake in the font file.
+    pub fix: f64,
+}
+
+impl Sizing {
+    pub const PLAIN: Self = Self {
+        drawn: 1.0,
+        fix: 1.0,
+    };
+
+    /// CapCut for Mac makes the height from ascender to descender (the "typographic" ones in the
+    /// font file) equal to the size. The descender should be below zero, but the Arial Black that
+    /// comes with macOS has it above. CapCut then takes the font for half as tall as it is, and
+    /// draws it twice as large as it should.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn from_metrics(units_per_em: u16, ascender: i16, descender: i16) -> Self {
+        let (em, up, down) = (
+            f64::from(units_per_em),
+            f64::from(ascender),
+            f64::from(descender),
+        );
+        let (read, real) = (up - down, up + down.abs());
+        if em <= 0.0 || up <= 0.0 || read <= 0.0 {
+            return Self::PLAIN;
+        }
+        Self {
+            drawn: em / real,
+            fix: read / real,
+        }
+    }
 }
 
 impl Font {
@@ -39,6 +78,7 @@ impl Font {
                 path.into_owned()
             },
             collection,
+            sizing: Sizing::PLAIN,
         })
     }
 }
@@ -74,6 +114,26 @@ mod tests {
         assert!(new("", "/f/a.ttf").is_none());
         assert!(new("a\nb", "/f/a.ttf").is_none());
         assert!(new(&"a".repeat(101), "/f/a.ttf").is_none());
+    }
+
+    #[test]
+    fn sizes_follow_the_height_written_in_the_font() {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.001;
+        // AF Sigiri, Arial, and the Arial Black of macOS with its descender above zero.
+        assert_eq!(Sizing::from_metrics(1000, 750, -250), Sizing::PLAIN);
+        let arial = Sizing::from_metrics(2048, 1491, -431);
+        assert!(near(arial.drawn, 1.0656) && arial.fix == 1.0);
+        let black = Sizing::from_metrics(2048, 1466, 434);
+        assert!(near(black.drawn, 1.0779) && near(black.fix, 0.5432));
+        // Nothing usable in the font: leave the size alone.
+        for (em, up, down) in [
+            (0, 750, -250),
+            (1000, 0, 0),
+            (1000, 200, 200),
+            (1000, -5, -9),
+        ] {
+            assert_eq!(Sizing::from_metrics(em, up, down), Sizing::PLAIN);
+        }
     }
 
     #[test]

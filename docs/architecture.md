@@ -56,6 +56,7 @@ record usage                   usage.rs
 - **CapCut stores two copies of a draft.** One is in the project folder, the other is under `Timelines/<id>/`. Both must be written.
 - **The project file has two names.** It is `draft_content.json` on Windows and `draft_info.json` on macOS, with the same content. Use `platform::DRAFT_FILE`.
 - **CapCut for Mac is sandboxed.** It can read fonts from the three normal font folders only, so those are the ones listed.
+- **CapCut for Mac sizes a font by its typographic height.** The height from `sTypoAscender` to `sTypoDescender` in the font file is made equal to the size, not the em. The Arial Black that comes with macOS has its descender above zero by mistake, so CapCut draws it about twice too large. `Sizing` in `fonts.rs` corrects the size written to the project for such fonts, and tells the preview how large each font will really be.
 - **Style ranges count characters.** CapCut stores the font for each stretch of a caption as a character range, so Sinhala and English runs must add up to exactly the caption length. `draft.rs` checks that before writing.
 - **A track cannot hold overlapping segments.** Captions from overlapping clips are trimmed so they never overlap.
 - **Source time is not timeline time.** A clip can start part way into its file and play at a different speed. `map_to_timeline` handles both.

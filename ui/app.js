@@ -36,11 +36,13 @@ function fillFonts(select, fonts, current) {
   if (match) select.value = match.name;
 }
 const isCollection = (name) => (state.fonts.find((f) => f.name === name) || {}).collection === true;
+// How large CapCut draws a font compared with a web page, so the preview shows the real ratio.
+const drawnScale = (name) => (state.fonts.find((f) => f.name === name) || {}).drawn || 1;
 function paintPreview(ids, v) {
   const set = (id, font, size, bold) => {
     const n = $(id);
     n.style.fontFamily = `"${font}", var(--si)`;
-    n.style.fontSize = `${size * 1.5}px`;
+    n.style.fontSize = `${size * 1.5 * drawnScale(font)}px`;
     n.style.fontWeight = bold ? "700" : "400";
     n.style.color = v.color;
   };

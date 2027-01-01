@@ -171,6 +171,8 @@ async fn inspect_project(folder: String) -> Res<Value> {
 struct FontEntry {
     name: String,
     collection: bool,
+    /// How large CapCut draws this font, for the preview.
+    drawn: f64,
 }
 
 #[tauri::command]
@@ -182,6 +184,7 @@ async fn list_fonts() -> Res<Vec<FontEntry>> {
             .map(|f| FontEntry {
                 name: f.name,
                 collection: f.collection,
+                drawn: f.sizing.drawn,
             })
             .collect())
     })

@@ -10,7 +10,7 @@ use std::{
 use ttf_parser::{name::Table, name_id, PlatformId};
 
 use super::env_dir;
-use crate::fonts::Font;
+use crate::fonts::{Font, Sizing};
 
 /// The project file inside a CapCut project folder. The content is the same as on Windows, but
 /// CapCut for Mac gives it another name.
@@ -134,10 +134,15 @@ fn collect_fonts(dir: &Path, depth: usize, out: &mut Vec<Font>) {
         } else if Font::kind(&p).is_some() {
             // Names starting with a dot belong to macOS and are hidden in every font menu.
             out.extend(
-                full_names(&p)
+                read_fonts(&p)
                     .into_iter()
-                    .filter(|n| !n.starts_with('.'))
-                    .filter_map(|n| Font::new(n, &p)),
+                    .filter(|(n, _)| !n.starts_with('.'))
+                    .filter_map(|(n, sizing)| {
+                        Some(Font {
+                            sizing,
+                            ..Font::new(n, &p)?
+                        })
+                    }),
             );
         }
     }
@@ -154,9 +159,9 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// The full name ("Arial Black") of every font in a file. Reads only the few kilobytes that hold
-/// the names, since some font files are far over 100 MB and this runs often.
-fn full_names(path: &Path) -> Vec<String> {
+/// The full name ("Arial Black") and sizing of every font in a file. Reads only the few kilobytes
+/// that hold them, since some font files are far over 100 MB and this runs often.
+fn read_fonts(path: &Path) -> Vec<(String, Sizing)> {
     let Ok(mut f) = File::open(path) else {
         return Vec::new();
     };
@@ -172,20 +177,41 @@ fn full_names(path: &Path) -> Vec<String> {
     };
     offsets
         .into_iter()
-        .filter_map(|at| full_name(&mut f, u64::from(at)))
+        .filter_map(|at| read_font(&mut f, u64::from(at)))
         .collect()
 }
 
-fn full_name(f: &mut File, at: u64) -> Option<String> {
+fn read_font(f: &mut File, at: u64) -> Option<(String, Sizing)> {
     let head = read_at(f, at, 12)?;
     let tables = usize::from(u16::from_be_bytes([head[4], head[5]]));
     let dir = read_at(f, at + 12, tables * 16)?;
-    let entry = dir.chunks_exact(16).find(|e| e.starts_with(b"name"))?;
-    let (start, len) = (be32(entry, 8)?, be32(entry, 12)? as usize);
+    let name = full_name(f, &dir)?;
+    Some((name, sizing(f, &dir).unwrap_or(Sizing::PLAIN)))
+}
+
+/// Where a table starts and how long it is, from the font's table directory.
+fn table(dir: &[u8], tag: &[u8; 4]) -> Option<(u64, usize)> {
+    let entry = dir.chunks_exact(16).find(|e| e.starts_with(tag))?;
+    Some((u64::from(be32(entry, 8)?), be32(entry, 12)? as usize))
+}
+
+fn sizing(f: &mut File, dir: &[u8]) -> Option<Sizing> {
+    // Places fixed by the font format: unitsPerEm, then sTypoAscender and sTypoDescender.
+    let em = read_at(f, table(dir, b"head")?.0 + 18, 2)?;
+    let typo = read_at(f, table(dir, b"OS/2")?.0 + 68, 4)?;
+    Some(Sizing::from_metrics(
+        u16::from_be_bytes([em[0], em[1]]),
+        i16::from_be_bytes([typo[0], typo[1]]),
+        i16::from_be_bytes([typo[2], typo[3]]),
+    ))
+}
+
+fn full_name(f: &mut File, dir: &[u8]) -> Option<String> {
+    let (start, len) = table(dir, b"name")?;
     if len > MAX_NAME_TABLE {
         return None;
     }
-    let data = read_at(f, u64::from(start), len)?;
+    let data = read_at(f, start, len)?;
     const ENGLISH_US: u16 = 0x0409;
     Table::parse(&data)?
         .names
@@ -239,14 +265,29 @@ mod tests {
 
     #[test]
     fn collections_list_every_font_they_hold() {
-        let names = full_names(Path::new(
+        let names: Vec<String> = read_fonts(Path::new(
             "/System/Library/Fonts/Supplemental/Sinhala Sangam MN.ttc",
-        ));
+        ))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
         assert!(
             names.contains(&"Sinhala Sangam MN".to_string()),
             "{names:?}"
         );
         assert!(names.len() >= 2, "{names:?}");
+    }
+
+    #[test]
+    fn arial_black_is_brought_back_to_its_real_size() {
+        let fonts = read_fonts(Path::new(
+            "/System/Library/Fonts/Supplemental/Arial Black.ttf",
+        ));
+        let (name, sizing) = &fonts[0];
+        assert_eq!(name, "Arial Black");
+        // If Apple repairs the font, `fix` becomes 1 and the drawn size stays what it is.
+        assert!((sizing.drawn - 1.078).abs() < 0.001, "{sizing:?}");
+        assert!(sizing.fix == 1.0 || (sizing.fix - 0.543).abs() < 0.001);
     }
 
     #[test]
@@ -259,7 +300,7 @@ mod tests {
             &[0xff; 400],
         ] {
             fs::write(&p, junk).unwrap();
-            assert!(full_names(&p).is_empty());
+            assert!(read_fonts(&p).is_empty());
         }
         let _ = fs::remove_file(p);
     }

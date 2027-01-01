@@ -202,6 +202,7 @@ mod tests {
             name: n.into(),
             path: format!("C:/Fonts/{n}.ttf"),
             collection: false,
+            sizing: crate::fonts::Sizing::PLAIN,
         };
         let cfg = default_config(&[f("Iskoola Pota"), f("Arial")]);
         assert_eq!(cfg.style.sinhala.font, "Iskoola Pota");

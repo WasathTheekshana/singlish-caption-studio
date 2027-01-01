@@ -70,11 +70,13 @@ pub fn resolve_style(
             )
         })
     };
+    let si = find("Sinhala", &s.sinhala.font)?;
+    let en = find("English", &s.english.font)?;
     Ok(draft::Style {
-        si_font_path: find("Sinhala", &s.sinhala.font)?.path.clone(),
-        en_font_path: find("English", &s.english.font)?.path.clone(),
-        si_size: s.sinhala.size,
-        en_size: s.english.size,
+        si_font_path: si.path.clone(),
+        en_font_path: en.path.clone(),
+        si_size: s.sinhala.size * si.sizing.fix,
+        en_size: s.english.size * en.sizing.fix,
         en_bold: s.english.bold,
         color: s.color,
         position_y: s.position_y,
@@ -484,6 +486,21 @@ mod tests {
     }
 
     #[test]
+    fn a_font_drawn_at_the_wrong_size_is_corrected_in_the_project() {
+        let font = |name: &str, fix: f64| fonts::Font {
+            name: name.into(),
+            path: format!("/f/{name}.ttf"),
+            collection: false,
+            sizing: fonts::Sizing { drawn: 1.0, fix },
+        };
+        let mut cfg = store::default_config(&[]);
+        (cfg.style.sinhala.font, cfg.style.sinhala.size) = ("Si".into(), 14.0);
+        (cfg.style.english.font, cfg.style.english.size) = ("En".into(), 10.0);
+        let style = resolve_style(&cfg, &[font("Si", 1.0), font("En", 0.5)]).unwrap();
+        assert_eq!((style.si_size, style.en_size), (14.0, 5.0));
+    }
+
+    #[test]
     fn same_file_same_key_different_file_different_key() {
         let dir = std::env::temp_dir();
         let (a, b) = (dir.join("scs-key-a.bin"), dir.join("scs-key-b.bin"));
@@ -681,6 +698,9 @@ mod tests {
             return;
         };
         let installed = fonts::installed();
+        // Small enough to fit on a landscape video.
+        let mut cfg = store::default_config(&installed);
+        (cfg.style.sinhala.size, cfg.style.english.size) = (8.4, 6.0);
         let words = ["ඔයාට", "new", "phone", "එකක්", "ගැන", "කියන්නම්"];
         let tx = |c: &Clip, s: f64, e: f64| {
             let wav = audio::extract_wav(Path::new(&c.path), Some((s, e)))?;
@@ -699,7 +719,7 @@ mod tests {
         };
         let deps = Deps {
             transcribe: &tx,
-            style: resolve_style(&store::default_config(&installed), &installed).unwrap(),
+            style: resolve_style(&cfg, &installed).unwrap(),
             glossary: Glossary::new(&Default::default()),
             check_capcut: true,
             record: None,

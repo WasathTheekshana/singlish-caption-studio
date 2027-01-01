@@ -2,6 +2,13 @@
 
 Release notes are written from the commit messages when a release is made, so nobody edits this file by hand. See [docs/releasing.md](docs/releasing.md).
 
+## [0.5.0](https://github.com/WasathTheekshana/singlish-caption-studio/compare/singlish-caption-studio-v0.4.0...singlish-caption-studio-v0.5.0) (2027-01-01)
+
+
+### Features
+
+* run on macOS with CapCut for Mac ([#26](https://github.com/WasathTheekshana/singlish-caption-studio/issues/26)) ([6dd7dd4](https://github.com/WasathTheekshana/singlish-caption-studio/commit/6dd7dd402d5fd101bc675f98e8066b419243bc73))
+
 ## [0.4.0](https://github.com/WasathTheekshana/singlish-caption-studio/compare/singlish-caption-studio-v0.3.0...singlish-caption-studio-v0.4.0) (2026-11-08)
 
 

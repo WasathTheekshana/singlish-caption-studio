@@ -36,6 +36,9 @@ pub fn clean_notes(s: &str) -> String {
 fn explain_check(e: &Error) -> String {
     match e {
         Error::ReleaseNotFound => "No update information has been published yet.".into(),
+        Error::TargetNotFound(_) | Error::TargetsNotFound(_) => {
+            "The newest release has no download for this kind of computer yet.".into()
+        }
         Error::Reqwest(_) | Error::Network(_) => {
             "Could not reach GitHub to look for updates. Check your internet connection.".into()
         }
@@ -93,7 +96,8 @@ pub async fn check(app: &AppHandle, pending: &Pending) -> Result<Value, String> 
 }
 
 /// Download the update found by `check`, verify it, and run its installer. On Windows the app
-/// exits when the installer starts, and the installer starts the new version again.
+/// exits when the installer starts, and the installer starts the new version again. On macOS the
+/// app is replaced in place, so it restarts itself here.
 pub async fn install(app: &AppHandle, pending: &Pending) -> Result<(), String> {
     let update = pending
         .0
@@ -126,7 +130,10 @@ pub async fn install(app: &AppHandle, pending: &Pending) -> Result<(), String> {
             },
         )
         .await
-        .map_err(|e| explain_install(&e))
+        .map_err(|e| explain_install(&e))?;
+    #[cfg(target_os = "macos")]
+    app.request_restart();
+    Ok(())
 }
 
 #[cfg(test)]

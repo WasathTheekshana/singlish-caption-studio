@@ -24,15 +24,24 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
-winreg = "0.56"
-# Secrets live in Windows Credential Manager, never in a file.
-keyring = { version = "3", features = ["windows-native"] }
 # TLS via rustls; only ever talks to api.elevenlabs.io.
 ureq = { version = "2", features = ["proxy-from-env"] }
 # Pure-Rust audio decoding: no ffmpeg needed.
 symphonia = { version = "0.6", default-features = false, features = [
     "isomp4", "mkv", "ogg", "wav", "aiff", "aac", "alac", "flac", "mp3", "pcm", "vorbis",
 ] }
+
+# Secrets live in Windows Credential Manager or the macOS Keychain, never in a file.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+# Reads CapCut's version from its Info.plist.
+plist = "1"
+# Reads the names of installed fonts.
+ttf-parser = "0.25"
 
 [features]
 default = ["custom-protocol"]

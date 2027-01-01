@@ -20,7 +20,7 @@ labels: bug
 
 - Singlish Caption Studio version (Settings, then About):
 - CapCut version:
-- Windows version:
+- Windows or macOS version:
 - Roughly what the project looks like (number of clips, tracks, speed changes):
 
 Please do not attach project files, videos or your API key.

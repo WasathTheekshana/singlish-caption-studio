@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{store, text::Token};
+use crate::{platform, store, text::Token};
 
 /// Facebook only accepts a caption file whose name ends in a language code, such as `name.si_LK.srt`.
 /// YouTube ignores the name, so one file works for both.
@@ -60,7 +60,8 @@ pub fn render(captions: &[Token]) -> String {
     out
 }
 
-/// A safe Windows file name for a project title.
+/// A safe file name for a project title. The Windows rules are the strict ones, so they are used
+/// everywhere and the file can be copied to any computer.
 pub fn file_name(title: &str) -> String {
     let kept: String = title
         .chars()
@@ -78,26 +79,10 @@ pub fn file_name(title: &str) -> String {
     format!("{stem}{SUFFIX}")
 }
 
-/// Windows keeps the real Documents location (it may be moved to OneDrive) in the registry.
-fn documents_dir() -> Result<PathBuf, String> {
-    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
-        .ok()
-        .and_then(|k| k.get_value::<String, _>("Personal").ok())
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
-        .or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .map(|p| PathBuf::from(p).join("Documents"))
-                .filter(|p| p.is_dir())
-        })
-        .ok_or_else(|| "Could not find your Documents folder.".to_string())
-}
-
-/// Documents\Singlish Caption Studio\Subtitles
+/// Documents/Singlish Caption Studio/Subtitles
 pub fn output_dir() -> Result<PathBuf, String> {
-    Ok(documents_dir()?
+    Ok(platform::documents_dir()
+        .ok_or("Could not find your Documents folder.")?
         .join("Singlish Caption Studio")
         .join("Subtitles"))
 }

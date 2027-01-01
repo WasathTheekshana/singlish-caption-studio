@@ -44,9 +44,32 @@ jobs:
       - name: Test the commit message checker
         run: python -m unittest discover -s tools -p "test_*.py"
 
+  test-macos:
+    name: Lint, test (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
   audit:
     name: Dependency audit
-    runs-on: windows-latest
+    # Only reads Cargo.lock, which covers every system. The Windows runner lacks the unzip tool that
+    # installing cargo-audit needs there.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

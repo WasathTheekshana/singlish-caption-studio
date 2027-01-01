@@ -9,6 +9,7 @@ mod draft;
 mod eleven;
 mod fonts;
 mod pipeline;
+mod platform;
 mod secrets;
 mod srt;
 mod store;
@@ -67,7 +68,11 @@ struct ProjectEntry {
 
 fn read_projects() -> Res<Vec<ProjectEntry>> {
     let root = store::drafts_root()?;
-    let text = store::read_capped(&root.join("root_meta_info.json"), 16 * 1024 * 1024)
+    let list = root.join("root_meta_info.json");
+    if !list.exists() {
+        return Ok(Vec::new()); // CapCut writes it with the first project
+    }
+    let text = store::read_capped(&list, 16 * 1024 * 1024)
         .ok_or("Could not read CapCut's project list.")?;
     let reg: Value =
         serde_json::from_str(&text).map_err(|_| "CapCut's project list is not readable.")?;
@@ -79,7 +84,7 @@ fn read_projects() -> Res<Vec<ProjectEntry>> {
         .filter_map(|e| {
             let fold = e["draft_fold_path"].as_str()?;
             let folder = fold.rsplit(['/', '\\']).next()?.to_string();
-            if !project_name_ok(&folder) || !root.join(&folder).join("draft_content.json").is_file()
+            if !project_name_ok(&folder) || !root.join(&folder).join(platform::DRAFT_FILE).is_file()
             {
                 return None;
             }
@@ -166,6 +171,8 @@ async fn inspect_project(folder: String) -> Res<Value> {
 struct FontEntry {
     name: String,
     collection: bool,
+    /// How large CapCut draws this font, for the preview.
+    drawn: f64,
 }
 
 #[tauri::command]
@@ -177,6 +184,7 @@ async fn list_fonts() -> Res<Vec<FontEntry>> {
             .map(|f| FontEntry {
                 name: f.name,
                 collection: f.collection,
+                drawn: f.sizing.drawn,
             })
             .collect())
     })
@@ -324,25 +332,13 @@ async fn open_link(which: String) -> Res<()> {
         _ => return Err("Unknown link.".into()),
     };
     blocking(move || {
-        let sys = std::env::var_os("SYSTEMROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        let mut cmd = std::process::Command::new(sys.join("System32").join("rundll32.exe"));
-        cmd.args(["url.dll,FileProtocolHandler", url]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        cmd.spawn()
-            .map(|_| ())
-            .map_err(|_| "Could not open your browser.".to_string())
+        platform::open_url(url).map_err(|_| "Could not open your browser.".to_string())
     })
     .await
 }
 
-/// Show the project's caption file in Explorer. The path is built here from the project's title,
-/// so the page cannot point Explorer at anything else.
+/// Show the project's caption file in Explorer or Finder. The path is built here from the project's title,
+/// so the page cannot point it at anything else.
 #[tauri::command]
 async fn reveal_srt(folder: String) -> Res<()> {
     blocking(move || {
@@ -351,19 +347,7 @@ async fn reveal_srt(folder: String) -> Res<()> {
         if !file.is_file() {
             return Err("There is no caption file for this project yet.".into());
         }
-        let sys = std::env::var_os("SYSTEMROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        let mut cmd = std::process::Command::new(sys.join("explorer.exe"));
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // File names cannot contain quotes, so quoting the whole path is safe.
-            cmd.raw_arg(format!("/select,\"{}\"", file.display()));
-        }
-        cmd.spawn()
-            .map(|_| ())
-            .map_err(|_| "Could not open the folder.".to_string())
+        platform::reveal(&file).map_err(|_| "Could not open the folder.".to_string())
     })
     .await
 }

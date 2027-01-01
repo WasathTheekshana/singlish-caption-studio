@@ -21,14 +21,14 @@
   <a href="https://github.com/WasathTheekshana/singlish-caption-studio/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/WasathTheekshana/singlish-caption-studio?logo=github"></a>
   <a href="https://github.com/WasathTheekshana/singlish-caption-studio/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/WasathTheekshana/singlish-caption-studio/total"></a>
   <a href="https://github.com/WasathTheekshana/singlish-caption-studio/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/WasathTheekshana/singlish-caption-studio"></a>
-  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D6">
+  <img alt="Platform: Windows and macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D6">
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-b7410e">
   <a href="https://buymeacoffee.com/wasath"><img alt="Buy me a coffee" src="https://img.shields.io/badge/buy%20me%20a%20coffee-support-FFDD00?logo=buymeacoffee&logoColor=black"></a>
 </p>
 
 If you speak Sinhala and drop English words in as you go ("මේ video එක බලලා යන්න"), most caption tools stumble. They either don't know Sinhala, or they spell the English words in Sinhala letters. This app listens to your clips, puts the English words back in English, and gives each language its own font and size, so the captions look the way you would have made them by hand.
 
-It is a small Windows app. You pick a CapCut project, press one button, and the captions appear as a normal text track you can edit in CapCut.
+It is a small app for Windows and macOS. You pick a CapCut project, press one button, and the captions appear as a normal text track you can edit in CapCut.
 
 ## What it does
 
@@ -43,11 +43,25 @@ It is a small Windows app. You pick a CapCut project, press one button, and the 
 
 ## Download
 
-Get the installer from the [Releases](https://github.com/WasathTheekshana/singlish-caption-studio/releases/latest) page: `Singlish-Caption-Studio_x.y.z_x64-setup.exe`.
+Get it from the [Releases](https://github.com/WasathTheekshana/singlish-caption-studio/releases/latest) page.
 
-It installs for your user only, so it does not ask for administrator rights.
+### Windows
 
-The installer is not code signed yet, so Windows SmartScreen may warn you the first time. Each release also has a `SHA256SUMS.txt` file so you can check the download, and the build is attested by GitHub. To check it:
+Download `Singlish-Caption-Studio_x.y.z_x64-setup.exe` and run it. It installs for your user only, so it does not ask for administrator rights.
+
+The installer is not code signed yet, so Windows SmartScreen may warn you the first time.
+
+### macOS
+
+Download `Singlish-Caption-Studio_x.y.z_universal.dmg`, open it, and drag the app to Applications. It runs on Apple silicon and Intel Macs with macOS 11 or newer.
+
+The app is not notarized by Apple yet, so macOS blocks it the first time you open it. Go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**.
+
+macOS may ask whether the app can use folders such as Documents or Downloads. It needs Documents to save the `.srt` files, and the folder your videos are in to read their sound. After an update it may also ask for your login password to read the saved ElevenLabs key. Choose **Always Allow**.
+
+### Checking a download
+
+Each release also has a `SHA256SUMS.txt` file so you can check the download, and the build is attested by GitHub. To check it, use the name of the file you downloaded:
 
 ```
 gh attestation verify Singlish-Caption-Studio_x.y.z_x64-setup.exe --repo WasathTheekshana/singlish-caption-studio
@@ -63,13 +77,13 @@ You can turn the automatic check off, or check by hand, in Settings under About.
 
 A short setup asks for three things.
 
-1. **CapCut.** The app looks for CapCut on your PC and tells you which version it found.
-2. **ElevenLabs key.** Transcription is done by [ElevenLabs](https://elevenlabs.io), so you need your own account and API key. Create a key, allow only the Speech to Text permission, and set a credit limit so it cannot do anything else. Paste it into the app. It is checked for free and then stored in Windows Credential Manager.
+1. **CapCut.** The app looks for CapCut on your computer and tells you which version it found.
+2. **ElevenLabs key.** Transcription is done by [ElevenLabs](https://elevenlabs.io), so you need your own account and API key. Create a key, allow only the Speech to Text permission, and set a credit limit so it cannot do anything else. Paste it into the app. It is checked for free and then stored in Windows Credential Manager or the macOS Keychain.
 3. **Fonts.** Choose a Sinhala font and an English font.
 
 ## Using it
 
-1. Make your edit in CapCut, then close CapCut completely (check the tray icon).
+1. Make your edit in CapCut, then close CapCut completely (on Windows check the tray icon, on a Mac press Command+Q).
 2. Open Singlish Caption Studio and pick the project.
 3. Tick the clips that contain speech. Quiet background clips are left unticked.
 4. Tick the box that allows the audio to be sent to ElevenLabs, then press **Generate captions**.
@@ -102,7 +116,7 @@ ElevenLabs charges for speech to text by the amount of audio, not by tokens. The
 
 ## Limits
 
-- Windows only. Tested with CapCut 9.6. Other versions may store projects differently, and the app warns you when it finds one it has not been tested with.
+- Windows and macOS. Tested with CapCut 9.6 on Windows and CapCut 10.0 on macOS. Other versions may store projects differently, and the app warns you when it finds one it has not been tested with.
 - Only video clips are captioned. Separate voice-over or music tracks are not.
 - Reversed clips are skipped.
 - Where two ticked clips play at the same time, the earlier caption is cut short so captions never overlap.
@@ -112,7 +126,9 @@ ElevenLabs charges for speech to text by the amount of audio, not by tokens. The
 
 ## Build from source
 
-You need Windows, Rust 1.82 or newer, and the Visual Studio Build Tools with the C++ workload.
+You need Rust 1.82 or newer. On Windows you also need the Visual Studio Build Tools with the C++ workload, and on a Mac the Xcode command line tools (`xcode-select --install`).
+
+On Windows:
 
 ```
 cargo install tauri-cli --version "^2" --locked
@@ -120,9 +136,17 @@ cargo test
 cargo tauri build --bundles nsis --config tauri.unsigned.conf.json
 ```
 
-The installer ends up in `target/release/bundle/nsis/`. The official releases are signed so installed apps will trust their updates, and only the project's release workflow has the key. The `--config` file turns that signing off, so you can build an installer without it.
+On a Mac:
 
-A few tests decode a real video. Point `SCS_TEST_VIDEO` at any short clip with speech to run them. Without it they skip.
+```
+cargo install tauri-cli --version "^2" --locked
+cargo test
+cargo tauri build --config tauri.unsigned.conf.json
+```
+
+The installer ends up in `target/release/bundle/nsis/`, and the Mac app in `target/release/bundle/macos/` with a disk image in `dmg/` next to it. The official releases are signed so installed apps will trust their updates, and only the project's release workflow has the key. The `--config` file turns that signing off, so you can build an installer without it.
+
+A few tests decode a real video. Point `SCS_TEST_VIDEO` at any short clip with speech to run them. Without it they skip. On a Mac, write `export SCS_TEST_VIDEO=/path/to/clip.mov` instead.
 
 ```
 set SCS_TEST_VIDEO=C:\path\to\clip.mov

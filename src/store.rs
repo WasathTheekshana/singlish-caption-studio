@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     fonts::{self, Font},
+    platform,
     text::GlossaryData,
     validate::{Lang, Settings},
 };
@@ -35,12 +36,6 @@ fn default_true() -> bool {
     true
 }
 
-fn env_dir(var: &str) -> Result<PathBuf, String> {
-    std::env::var_os(var)
-        .map(PathBuf::from)
-        .ok_or_else(|| format!("{var} is not set."))
-}
-
 const APP_NAME: &str = "Singlish Caption Studio";
 /// The app was called "Caption Studio" before 0.1.0 was released. Early installs keep their settings.
 const LEGACY_APP_NAME: &str = "Caption Studio";
@@ -50,28 +45,24 @@ fn migrate_dir(old: &Path, new: &Path) -> bool {
     !new.exists() && old.is_dir() && fs::rename(old, new).is_ok()
 }
 
-/// Settings, glossary and usage log: %APPDATA%\Singlish Caption Studio
+/// Settings, glossary and usage log: %APPDATA%\Singlish Caption Studio, or the folder of that
+/// name in ~/Library/Application Support.
 pub fn data_dir() -> Result<PathBuf, String> {
-    let base = env_dir("APPDATA")?;
+    let base = platform::settings_base()?;
     let d = base.join(APP_NAME);
     migrate_dir(&base.join(LEGACY_APP_NAME), &d);
     fs::create_dir_all(&d).map_err(|_| "Could not create the settings folder.")?;
     Ok(d)
 }
 
-/// Transcript cache: %LOCALAPPDATA%\Singlish Caption Studio Data\cache. It sits next to the
-/// install folder, never inside it. Only computes the path; the folder is created on save.
+/// Transcript cache. Only computes the path; the folder is created on save.
 pub fn cache_dir() -> Result<PathBuf, String> {
-    Ok(env_dir("LOCALAPPDATA")?
-        .join(format!("{APP_NAME} Data"))
-        .join("cache"))
+    platform::cache_dir(APP_NAME)
 }
 
-/// CapCut's draft folder, built from LOCALAPPDATA (never from anything the UI sends).
+/// CapCut's draft folder, at its fixed place for this user (never from anything the UI sends).
 pub fn drafts_root() -> Result<PathBuf, String> {
-    let p = env_dir("LOCALAPPDATA")?
-        .join("CapCut")
-        .join("User Data")
+    let p = platform::capcut_user_data()?
         .join("Projects")
         .join(crate::draft::DRAFT_DIR_NAME);
     if p.is_dir() {
@@ -89,7 +80,7 @@ pub fn read_capped(p: &Path, max: u64) -> Option<String> {
     fs::read_to_string(p).ok()
 }
 
-fn read_limited(p: &Path) -> Option<String> {
+pub fn read_limited(p: &Path) -> Option<String> {
     read_capped(p, MAX_FILE_BYTES)
 }
 
@@ -102,26 +93,19 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-/// Versions this app has actually been tested against.
-const TESTED_PREFIX: &str = "9.6";
-
-pub fn parse_appver(xml: &str) -> Option<String> {
-    let rest = xml.split("appver value=\"").nth(1)?;
-    let v = rest.split('"').next()?;
-    (!v.is_empty() && v.len() <= 20 && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
-        .then(|| v.to_string())
+fn version_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 20 && v.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-/// (installed, version, tested) for the CapCut desktop app on this PC.
+/// (installed, version, tested) for the CapCut desktop app on this computer.
 pub fn capcut_status() -> (bool, Option<String>, bool) {
     let installed = drafts_root().is_ok();
-    let version = env_dir("LOCALAPPDATA")
-        .ok()
-        .and_then(|d| read_limited(&d.join("CapCut").join("Apps").join("ProductInfo.xml")))
-        .and_then(|x| parse_appver(&x));
-    let tested = version
-        .as_deref()
-        .is_some_and(|v| v.starts_with(TESTED_PREFIX));
+    let version = platform::capcut_version().filter(|v| version_ok(v));
+    let tested = version.as_deref().is_some_and(|v| {
+        platform::TESTED_CAPCUT
+            .iter()
+            .any(|t| v == *t || v.starts_with(&format!("{t}.")))
+    });
     (installed, version, tested)
 }
 
@@ -129,6 +113,7 @@ const SINHALA_PREFERENCE: &[&str] = &[
     "AF Sigiri",
     "Iskoola Pota",
     "Noto Sans Sinhala",
+    "Sinhala Sangam MN", // ships with macOS
     "Nirmala UI",
 ];
 const ENGLISH_PREFERENCE: &[&str] = &["Arial Black", "Arial", "Segoe UI"];
@@ -217,6 +202,7 @@ mod tests {
             name: n.into(),
             path: format!("C:/Fonts/{n}.ttf"),
             collection: false,
+            sizing: crate::fonts::Sizing::PLAIN,
         };
         let cfg = default_config(&[f("Iskoola Pota"), f("Arial")]);
         assert_eq!(cfg.style.sinhala.font, "Iskoola Pota");
@@ -280,11 +266,11 @@ mod tests {
     }
 
     #[test]
-    fn parses_capcut_version() {
-        let xml = r#"<packet><appver value="9.6.0" /><full_appver value="9.6.0.4097" /></packet>"#;
-        assert_eq!(parse_appver(xml).as_deref(), Some("9.6.0"));
-        assert_eq!(parse_appver("<x/>"), None);
-        assert_eq!(parse_appver(r#"appver value="<script>""#), None);
+    fn capcut_versions_are_plain_numbers() {
+        assert!(version_ok("9.6.0") && version_ok("10.0.0"));
+        for bad in ["", "<script>", "1.0 beta", "111111111111111111111"] {
+            assert!(!version_ok(bad), "{bad:?}");
+        }
     }
 
     #[test]

@@ -18,14 +18,14 @@ Open an issue before starting anything large, so we can agree on the direction f
 
 ## Setting up
 
-You need Windows, Rust 1.82 or newer, and the Visual Studio Build Tools with the C++ workload. Fork the repository first, then clone your fork:
+You need Windows or a Mac, and Rust 1.82 or newer. On Windows you also need the Visual Studio Build Tools with the C++ workload, and on a Mac the Xcode command line tools. Fork the repository first, then clone your fork:
 
 ```
 git clone https://github.com/YOUR-USERNAME/singlish-caption-studio.git
 cd singlish-caption-studio
 cargo test
 cargo install tauri-cli --version "^2" --locked
-cargo tauri build --bundles nsis --config tauri.unsigned.conf.json
+cargo tauri build --config tauri.unsigned.conf.json
 ```
 
 The interface is plain HTML, CSS and JavaScript in `ui/`. There is no bundler and no npm. Keep it that way: it keeps the supply chain small and the content security policy strict.
@@ -45,6 +45,7 @@ Some tests decode a real video. Set `SCS_TEST_VIDEO` to a short clip with speech
 Also:
 
 - Add a test for new behavior, or for the bug you fixed.
+- Anything that differs between Windows and macOS goes in `src/platform/`. CI builds and tests both.
 - Keep functions small and name things plainly. Comments should explain why, not repeat the code.
 - No `unwrap()` outside tests. Clippy will tell you.
 - Do not add network calls. The only place that talks to the internet is `src/eleven.rs`, and it only talks to ElevenLabs.

@@ -67,6 +67,11 @@ async function boot() {
 }
 
 // ------------------------------------------------------------------ wizard
+// The app runs on Windows and macOS. Words that differ have their Mac version in data-mac.
+const MAC = navigator.userAgent.includes("Macintosh");
+const THIS_PC = MAC ? "this Mac" : "this PC";
+if (MAC) document.querySelectorAll("[data-mac]").forEach((n) => { n.textContent = n.dataset.mac; });
+
 const wz = { step: 1 };
 function wzGo(n) {
   wz.step = n;
@@ -79,7 +84,7 @@ function wzGo(n) {
 function wzCapcut(st) {
   const c = st.capcut;
   let text, kind;
-  if (!c.installed) { text = "CapCut was not found on this PC. Install CapCut for Windows and open it once, then press “Check again”."; kind = "bad"; }
+  if (!c.installed) { text = `CapCut was not found on ${THIS_PC}. Install CapCut for ${MAC ? "Mac" : "Windows"} and open it once, then press “Check again”.`; kind = "bad"; }
   else if (c.tested) { text = `CapCut ${c.version} found. This version is supported.`; kind = "ok"; }
   else { text = `CapCut ${c.version || "(unknown version)"} found. This version has not been tested, so captions may not appear. A backup is made before every change.`; kind = "warn"; }
   note("wz-capcut-msg", text, kind);
@@ -283,7 +288,7 @@ function updateButton() {
   else if (!i) label = "Reading project...";
   else if (i.error || (i.problems && i.problems.length)) label = "Can't caption this project";
   else if (state.sel.size === 0) { label = "Tick the clips to caption"; hint = "Choose the clips that contain speech."; }
-  else if (i.capcut_running) { label = "Close CapCut first"; hint = "Fully close CapCut (check the tray icon). This updates by itself."; }
+  else if (i.capcut_running) { label = "Close CapCut first"; hint = `${MAC ? "Quit CapCut with Command+Q." : "Fully close CapCut (check the tray icon)."} This updates by itself.`; }
   else if (!state.consent) { label = "Allow transcription to continue"; hint = "Tick the box above to send the audio to ElevenLabs."; }
   else { ok = true; if (i.has_captions) { label = "Regenerate captions"; hint = "Replaces the earlier auto-captions track."; } }
   b.textContent = label;
@@ -503,7 +508,7 @@ $("gl-save").addEventListener("click", async () => {
 async function refreshAccount() {
   try {
     state.keySet = await invoke("key_status");
-    note("acct-status", state.keySet ? "A key is saved on this PC." : "No key saved yet.", state.keySet ? "ok" : "warn");
+    note("acct-status", state.keySet ? `A key is saved on ${THIS_PC}.` : "No key saved yet.", state.keySet ? "ok" : "warn");
     $("acct-remove").disabled = !state.keySet;
   } catch (e) { note("acct-status", msg(e), "bad"); }
   updateButton();
@@ -518,7 +523,7 @@ $("acct-remove").addEventListener("click", async () => {
     return;
   }
   removeArmed = false; btn.textContent = "Remove key";
-  try { await invoke("delete_api_key"); note("acct-msg", "Key removed from this PC.", "ok"); } catch (e) { note("acct-msg", msg(e), "bad"); }
+  try { await invoke("delete_api_key"); note("acct-msg", `Key removed from ${THIS_PC}.`, "ok"); } catch (e) { note("acct-msg", msg(e), "bad"); }
   refreshAccount();
 });
 
@@ -665,7 +670,7 @@ $("update-now").addEventListener("click", async () => {
   show("update-bar", true);
   try {
     await invoke("install_update");
-    // On Windows the app closes and restarts itself, so this line is normally never reached.
+    // The app closes and restarts itself, so this line is normally never reached.
     note("update-msg", "Installed. Restart the app to use the new version.", "ok");
   } catch (e) {
     note("update-msg", msg(e), "bad");

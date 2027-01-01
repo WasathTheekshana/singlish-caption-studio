@@ -1,8 +1,8 @@
-//! Installed Windows fonts, read from the registry (no shelling out).
+//! Installed fonts. Where they are listed depends on the system, see `platform`.
 
-use std::path::PathBuf;
+use std::{collections::HashSet, path::Path};
 
-use winreg::{enums::*, types::FromRegValue, RegKey};
+use crate::platform;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
@@ -13,58 +13,41 @@ pub struct Font {
     pub collection: bool,
 }
 
-const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
+impl Font {
+    /// `Some(is_collection)` for a font file CapCut may be able to use.
+    pub fn kind(path: &Path) -> Option<bool> {
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        match ext.as_str() {
+            "ttf" | "otf" => Some(false),
+            "ttc" | "otc" => Some(true),
+            _ => None,
+        }
+    }
 
-fn strip_type_suffix(name: &str) -> String {
-    match name.rfind(" (") {
-        Some(i) if name.ends_with(')') => name[..i].trim().to_string(),
-        _ => name.trim().to_string(),
+    /// `None` when the file is not a usable font or the name is not fit to show.
+    pub fn new(name: String, path: &Path) -> Option<Self> {
+        let collection = Self::kind(path)?;
+        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+            return None;
+        }
+        let path = path.to_string_lossy();
+        Some(Self {
+            name,
+            path: if cfg!(windows) {
+                path.replace('\\', "/")
+            } else {
+                path.into_owned()
+            },
+            collection,
+        })
     }
 }
 
+/// Every installed font, sorted by name. When two share a name, the first one listed wins.
 pub fn installed() -> Vec<Font> {
-    let fonts_dir = std::env::var_os("SYSTEMROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-        .join("Fonts");
-    let mut out: Vec<Font> = Vec::new();
-    for hive in [
-        RegKey::predef(HKEY_LOCAL_MACHINE),
-        RegKey::predef(HKEY_CURRENT_USER),
-    ] {
-        let Ok(key) = hive.open_subkey(KEY) else {
-            continue;
-        };
-        for (name, value) in key.enum_values().filter_map(Result::ok) {
-            let Ok(file) = String::from_reg_value(&value) else {
-                continue;
-            };
-            let path = PathBuf::from(&file);
-            let path = if path.is_absolute() {
-                path
-            } else {
-                fonts_dir.join(path)
-            };
-            let ext = path
-                .extension()
-                .map(|e| e.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "otc") {
-                continue;
-            }
-            let name = strip_type_suffix(&name);
-            if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
-                continue;
-            }
-            if !out.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) {
-                out.push(Font {
-                    name,
-                    path: path.to_string_lossy().replace('\\', "/"),
-                    collection: ext.ends_with('c'),
-                });
-            }
-        }
-    }
+    let mut seen = HashSet::new();
+    let mut out = platform::font_files();
+    out.retain(|f| seen.insert(f.name.to_ascii_lowercase()));
     out.sort_by_key(|f| f.name.to_lowercase());
     out
 }
@@ -83,21 +66,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_registry_suffix() {
-        assert_eq!(strip_type_suffix("Arial Black (TrueType)"), "Arial Black");
-        assert_eq!(
-            strip_type_suffix("Cambria & Cambria Math (TrueType)"),
-            "Cambria & Cambria Math"
-        );
-        assert_eq!(strip_type_suffix("Plain"), "Plain");
+    fn only_font_files_with_a_plain_name_are_kept() {
+        let new = |n: &str, p: &str| Font::new(n.into(), Path::new(p));
+        assert!(!new("A", "/f/a.TTF").unwrap().collection);
+        assert!(new("A", "/f/a.ttc").unwrap().collection);
+        assert!(new("A", "/f/a.fon").is_none());
+        assert!(new("", "/f/a.ttf").is_none());
+        assert!(new("a\nb", "/f/a.ttf").is_none());
+        assert!(new(&"a".repeat(101), "/f/a.ttf").is_none());
     }
 
     #[test]
     fn lists_real_fonts_with_usable_paths() {
         let fonts = installed();
         assert!(fonts.len() > 10, "expected installed fonts");
-        let arial = find(&fonts, "arial black").expect("Arial Black ships with Windows");
+        // Ships with both Windows and macOS.
+        let arial = find(&fonts, "arial black").expect("Arial Black is installed");
         assert!(arial.path.ends_with(".ttf") && !arial.path.contains('\\') && !arial.collection);
-        assert!(std::path::Path::new(&arial.path).is_file());
+        assert!(Path::new(&arial.path).is_file());
     }
 }

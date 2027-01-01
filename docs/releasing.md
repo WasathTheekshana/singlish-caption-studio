@@ -7,7 +7,7 @@ Releases are automatic and follow the commit messages. Nobody edits a version nu
 1. Open a pull request with a title like `fix: keep captions from overlapping`.
 2. Squash merge it, so the title becomes the commit message.
 3. A bot keeps one pull request open called `chore(main): release singlish-caption-studio x.y.z`. It holds the next version number and the changelog, rebuilt every time something lands on `main`.
-4. When you want to ship, merge that pull request. The tag and the GitHub release appear, and the installer is built and attached, along with `SHA256SUMS.txt` and a build attestation. Tags include the package name, like `singlish-caption-studio-v0.1.0`.
+4. When you want to ship, merge that pull request. The tag and the GitHub release appear, and the Windows installer and the Mac app are built and attached, along with `SHA256SUMS.txt` and a build attestation. Tags include the package name, like `singlish-caption-studio-v0.1.0`.
 
 The tool behind this is [release-please](https://github.com/googleapis/release-please). Its settings are in `release-please-config.json`, and the workflow is `.github/workflows/release.yml`.
 
@@ -61,8 +61,8 @@ The automation needs these, and only the repository owner can change them.
 
 Installed apps update themselves from the releases. Two things make that work:
 
-- **Every installer is signed.** `tauri.conf.json` holds the public key, and the release workflow signs with the private key kept in two repository secrets.
-- **Every release carries a `latest.json` file.** The workflow writes it with `tools/make_latest_json.py` once the installer is built and signed. It lists the version, plain-text notes and the signed download. The app reads `releases/latest/download/latest.json`, which GitHub points at the newest published release. It is uploaded last, so an app never sees it before the installer it points to exists.
+- **Every download is signed.** `tauri.conf.json` holds the public key, and the release workflow signs with the private key kept in two repository secrets.
+- **Every release carries a `latest.json` file.** The workflow writes it with `tools/make_latest_json.py` once both builds are done and signed. It lists the version, plain-text notes and the signed download for each system. The app reads `releases/latest/download/latest.json`, which GitHub points at the newest published release. It is uploaded last, so an app never sees it before the files it points to exist. If either build fails, nothing is attached.
 
 The app looks when it starts (unless the user turned that off), shows a note with the release notes, and installs only when the user presses **Update now**. It checks the signature and refuses anything that does not match.
 
@@ -106,4 +106,6 @@ To test the whole path, install that release, then merge the next release pull r
 - **If the build fails after the tag exists,** the GitHub release is there without an installer, and without the update file, so installed apps will not see it yet. If the failure was a hiccup (a network error, for example), use "Re-run failed jobs" on the run. If it needed a change to the workflow or the code, push the fix, then open Actions, Release, "Run workflow", and type the tag (like `singlish-caption-studio-v0.1.0`). That builds the tagged code with the current workflow and attaches the installer to the existing release. A plain re-run would not work for that, because it uses the workflow file from the original run.
 - **To try a build without releasing,** use "Run workflow" on the Release workflow and leave the tag empty. It builds the installer and keeps it as a downloadable artifact on the run.
 - **Commits from before this system** (the first 17) do not follow the format. They are ignored when the notes are written, and the history is left as it is.
+- **The Mac build** is one app for Apple silicon and Intel. People download the `.dmg`; the `.app.tar.gz` next to it is what the updater uses. It is signed ad hoc, not with an Apple developer identity, so macOS asks people to allow it once. Notarizing it needs a paid Apple Developer account.
+- **Tags from before the Mac version** (0.4.0 and older) cannot be repaired with the current workflow, because that code does not build on a Mac.
 - **The version lives in two files**, `Cargo.toml` and `tauri.conf.json`, and release-please updates both. The build checks that they agree with the tag and stops if they do not.

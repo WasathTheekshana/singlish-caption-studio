@@ -1,10 +1,12 @@
 """Write latest.json, the update manifest that installed apps read to find a new version.
 
     python tools/make_latest_json.py --version 0.2.0 --repo owner/name --tag name-v0.2.0 \
-        --asset Singlish-Caption-Studio_0.2.0_x64-setup.exe --sig-file installer.exe.sig \
+        --download windows-x86_64 Singlish-Caption-Studio_0.2.0_x64-setup.exe installer.exe.sig \
+        --download darwin-aarch64 Singlish-Caption-Studio_0.2.0_universal.app.tar.gz app.tar.gz.sig \
         --notes-file notes.md --out latest.json
 
-The release workflow runs this after the installer has been built and signed. The manifest
+The release workflow runs this after the downloads for every system have been built and signed.
+Give --download once for each platform; a universal Mac app is listed for both kinds of Mac. The manifest
 itself is not trusted by the app: it only installs a download whose signature matches the public
 key built into the app and names the same version. Even so, every value that ends up in the
 download address is checked here, so a bad value stops the release instead of being published.
@@ -16,7 +18,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-PLATFORM = "windows-x86_64"
+PLATFORMS = ("windows-x86_64", "darwin-aarch64", "darwin-x86_64")
 MAX_NOTES = 8000
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
@@ -43,16 +45,18 @@ def plain_notes(markdown):
     return "\n".join(lines).strip()
 
 
-def build_manifest(version, repo, tag, asset, signature, notes, pub_date=None):
-    """Return the manifest as a dict. Raises ValueError when a value is not acceptable."""
-    signature = "".join(signature.split())
-    for name, value, pattern in (
-        ("version", version, VERSION),
-        ("repo", repo, REPO),
-        ("tag", tag, TAG),
-        ("asset", asset, ASSET),
-        ("signature", signature, SIGNATURE),
-    ):
+def build_manifest(version, repo, tag, downloads, notes, pub_date=None):
+    """Return the manifest as a dict. Raises ValueError when a value is not acceptable.
+
+    downloads holds one (platform, asset name, signature) for each platform."""
+    downloads = [(platform, asset, "".join(signature.split())) for platform, asset, signature in downloads]
+    names = [platform for platform, _, _ in downloads]
+    if not names or len(set(names)) != len(names) or not set(names) <= set(PLATFORMS):
+        raise ValueError(f"the platforms are not acceptable: {names!r}")
+    checks = [("version", version, VERSION), ("repo", repo, REPO), ("tag", tag, TAG)]
+    for _, asset, signature in downloads:
+        checks += [("asset", asset, ASSET), ("signature", signature, SIGNATURE)]
+    for name, value, pattern in checks:
         if not pattern.match(value) or (name in ("tag", "asset") and ".." in value):
             shown = "(hidden)" if name == "signature" else repr(value)
             raise ValueError(f"the {name} is not acceptable: {shown}")
@@ -63,26 +67,27 @@ def build_manifest(version, repo, tag, asset, signature, notes, pub_date=None):
         "notes": plain_notes(notes)[:MAX_NOTES],
         "pub_date": pub_date,
         "platforms": {
-            PLATFORM: {
+            platform: {
                 "signature": signature,
                 "url": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
             }
+            for platform, asset, signature in downloads
         },
     }
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    for flag in ("--version", "--repo", "--tag", "--asset", "--sig-file", "--notes-file", "--out"):
+    for flag in ("--version", "--repo", "--tag", "--notes-file", "--out"):
         ap.add_argument(flag, required=True)
+    ap.add_argument("--download", nargs=3, action="append", required=True, metavar=("PLATFORM", "ASSET", "SIG_FILE"))
     a = ap.parse_args(argv)
     try:
         manifest = build_manifest(
             a.version,
             a.repo,
             a.tag,
-            a.asset,
-            Path(a.sig_file).read_text(encoding="utf-8"),
+            [(platform, asset, Path(sig).read_text(encoding="utf-8")) for platform, asset, sig in a.download],
             Path(a.notes_file).read_text(encoding="utf-8"),
         )
     except (ValueError, OSError) as e:

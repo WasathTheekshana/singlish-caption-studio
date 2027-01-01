@@ -6,12 +6,13 @@ import unittest
 import make_latest_json as m
 
 SIG = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTS3p5eDdjUlFtTA=="
+EXE = "Singlish-Caption-Studio_0.2.0_x64-setup.exe"
+MAC = "Singlish-Caption-Studio_0.2.0_universal.app.tar.gz"
 GOOD = dict(
     version="0.2.0",
     repo="WasathTheekshana/singlish-caption-studio",
     tag="singlish-caption-studio-v0.2.0",
-    asset="Singlish-Caption-Studio_0.2.0_x64-setup.exe",
-    signature=SIG,
+    downloads=[("windows-x86_64", EXE, SIG)],
     notes="### Features\n\n* a new thing",
 )
 
@@ -29,6 +30,14 @@ class Manifest(unittest.TestCase):
             "singlish-caption-studio-v0.2.0/Singlish-Caption-Studio_0.2.0_x64-setup.exe",
         )
 
+    def test_every_platform_gets_its_own_entry(self):
+        both = [*GOOD["downloads"], ("darwin-aarch64", MAC, SIG), ("darwin-x86_64", MAC, SIG)]
+        out = m.build_manifest(**{**GOOD, "downloads": both})["platforms"]
+        self.assertEqual(set(out), set(m.PLATFORMS))
+        self.assertTrue(out["windows-x86_64"]["url"].endswith(EXE))
+        self.assertTrue(out["darwin-aarch64"]["url"].endswith(MAC))
+        self.assertEqual(out["darwin-aarch64"], out["darwin-x86_64"])
+
     def test_the_url_is_always_https_on_github(self):
         url = m.build_manifest(**GOOD)["platforms"]["windows-x86_64"]["url"]
         self.assertTrue(url.startswith("https://github.com/"))
@@ -42,7 +51,7 @@ class Manifest(unittest.TestCase):
 
     def test_signature_whitespace_is_removed(self):
         spaced = SIG[:30] + "\n" + SIG[30:] + "\r\n"
-        self.assertEqual(m.build_manifest(**{**GOOD, "signature": spaced})["platforms"]["windows-x86_64"]["signature"], SIG)
+        self.assertEqual(m.build_manifest(**{**GOOD, "downloads": [("windows-x86_64", EXE, spaced)]})["platforms"]["windows-x86_64"]["signature"], SIG)
 
     def test_notes_keep_unicode_and_quotes_and_are_capped(self):
         notes = 'Fixed "quotes", ඔයාට new phone එකක්\nline two'
@@ -98,15 +107,20 @@ class Validation(unittest.TestCase):
         for t in ["", "a/b", "a b", "..", "v1..0", "tag?x", "x" * 101]:
             self.rejected(tag=t)
         for a in ["", "dir/file.exe", "my file.exe", "a..b.exe", "file.exe#frag", "file.exe?x=1"]:
-            self.rejected(asset=a)
+            self.rejected(downloads=[("windows-x86_64", a, SIG)])
 
     def test_bad_signatures(self):
         for s in ["", "short", "has spaces!!!!!!!!!!!!!!!!!!!!!!", "<script>alert(1)</script>" * 2]:
-            self.rejected(signature=s)
+            self.rejected(downloads=[("windows-x86_64", EXE, s)])
+
+    def test_bad_platforms(self):
+        one = ("windows-x86_64", EXE, SIG)
+        for d in [[], [one, one], [("linux-x86_64", EXE, SIG)], [("", EXE, SIG)]]:
+            self.rejected(downloads=d)
 
     def test_the_error_never_prints_the_signature(self):
         try:
-            m.build_manifest(**{**GOOD, "signature": "bad bad bad bad bad bad bad!"})
+            m.build_manifest(**{**GOOD, "downloads": [("windows-x86_64", EXE, "bad bad bad bad bad bad bad!")]})
         except ValueError as e:
             self.assertNotIn("bad bad", str(e))
 
@@ -122,8 +136,8 @@ class Command(unittest.TestCase):
     def args(self, **over):
         v = {**GOOD, **over}
         out = self.write("")
-        return out, ["--version", v["version"], "--repo", v["repo"], "--tag", v["tag"], "--asset", v["asset"],
-                     "--sig-file", self.write(v["signature"] + "\n"), "--notes-file", self.write(v["notes"]), "--out", out]
+        return out, ["--version", v["version"], "--repo", v["repo"], "--tag", v["tag"], "--download", "windows-x86_64", EXE,
+                     self.write(SIG + "\n"), "--notes-file", self.write(v["notes"]), "--out", out]
 
     def test_writes_valid_json(self):
         out, argv = self.args()
@@ -141,7 +155,7 @@ class Command(unittest.TestCase):
 
     def test_a_missing_file_fails(self):
         out, argv = self.args()
-        argv[argv.index("--sig-file") + 1] = os.path.join(tempfile.gettempdir(), "no-such-file.sig")
+        argv[argv.index("--download") + 3] = os.path.join(tempfile.gettempdir(), "no-such-file.sig")
         self.assertEqual(m.main(argv), 1)
 
 

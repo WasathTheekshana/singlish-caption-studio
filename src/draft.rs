@@ -1,19 +1,21 @@
-//! Reads and edits CapCut project files (`draft_content.json`). All edits are validated in
-//! memory first, backed up, then written atomically. `tests/fixtures/golden.json` pins the
+//! Reads and edits CapCut project files (`draft_content.json` on Windows, `draft_info.json` on
+//! macOS). All edits are validated in memory first, backed up, then written atomically. `tests/fixtures/golden.json` pins the
 //! expected output.
 
 use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use crate::text::{split_runs, Kind, Token};
+use crate::{
+    platform::{self, capcut_running, DRAFT_FILE},
+    text::{split_runs, Kind, Token},
+};
 
 pub const TRACK_NAME: &str = "Auto captions (SI+EN)";
 pub const DRAFT_DIR_NAME: &str = "com.lveditor.draft";
@@ -247,42 +249,23 @@ const MAX_SEGMENTS: usize = 20_000;
 /// How many old backups to keep per file (the very first one is always kept as well).
 const KEEP_BACKUPS: usize = 10;
 
-/// Windows treats these names as devices, even with an extension (`CON.mov`). Opening one can
-/// block forever, so a media path containing one is refused.
-const RESERVED_NAMES: &[&str] = &[
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
-
 /// File types the audio decoder understands. A project that points a clip at anything else
 /// (an .exe, a document) is treated as having a missing file.
 const MEDIA_EXTENSIONS: &[&str] = &[
     "mp4", "mov", "m4v", "m4a", "mkv", "webm", "wav", "mp3", "ogg", "flac", "aif", "aiff",
 ];
 
-/// Media paths come from the project file, so they are untrusted. Only a plain local path on a
-/// drive letter is accepted. Network paths (\\server\share) are refused without being touched,
-/// because merely opening one makes Windows send the user's login hash to that server.
+/// Media paths come from the project file, so they are untrusted. Only a plain local path to a
+/// known media type is accepted. What counts as local depends on the system, see `platform`.
 pub fn media_path_ok(path: &str) -> bool {
-    let b = path.as_bytes();
-    let drive = b.len() > 2
-        && b[0].is_ascii_alphabetic()
-        && b[1] == b':'
-        && (b[2] == b'/' || b[2] == b'\\');
     let ext_ok = Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| MEDIA_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-    let device = path.split(['/', '\\']).any(|part| {
-        let stem = part
-            .split('.')
-            .next()
-            .unwrap_or("")
-            .trim_end()
-            .to_ascii_lowercase();
-        RESERVED_NAMES.contains(&stem.as_str())
-    });
-    drive && ext_ok && !device && !path.contains("..") && !path.contains(['\0', '\n', '\r'])
+    platform::is_plain_local_path(path)
+        && ext_ok
+        && !path.contains("..")
+        && !path.contains(['\0', '\n', '\r'])
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
@@ -301,7 +284,7 @@ pub fn check_project_dir(p: &Path) -> Result<PathBuf, String> {
         .parent()
         .and_then(Path::file_name)
         .is_some_and(|n| n == DRAFT_DIR_NAME)
-        && p.join("draft_content.json").is_file();
+        && p.join(DRAFT_FILE).is_file();
     if ok {
         Ok(p)
     } else {
@@ -309,28 +292,12 @@ pub fn check_project_dir(p: &Path) -> Result<PathBuf, String> {
     }
 }
 
-pub fn capcut_running() -> bool {
-    let sys = std::env::var_os("SYSTEMROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let mut cmd = Command::new(sys.join("System32").join("tasklist.exe"));
-    cmd.args(["/FI", "IMAGENAME eq CapCut.exe"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    cmd.output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("CapCut.exe"))
-        .unwrap_or(false)
-}
-
 pub fn draft_files(project: &Path) -> Vec<PathBuf> {
-    let mut files = vec![project.join("draft_content.json")];
+    let mut files = vec![project.join(DRAFT_FILE)];
     if let Ok(rd) = fs::read_dir(project.join("Timelines")) {
         let mut subs: Vec<PathBuf> = rd
             .filter_map(Result::ok)
-            .map(|e| e.path().join("draft_content.json"))
+            .map(|e| e.path().join(DRAFT_FILE))
             .collect();
         subs.sort();
         files.extend(subs);
@@ -472,7 +439,7 @@ pub fn analyze(d: &Value, exists: &dyn Fn(&str) -> bool) -> Info {
 
 pub fn inspect(project: &Path) -> Result<Info, String> {
     let project = check_project_dir(project)?;
-    let d: Value = serde_json::from_slice(&read_bounded(&project.join("draft_content.json"))?)
+    let d: Value = serde_json::from_slice(&read_bounded(&project.join(DRAFT_FILE))?)
         .map_err(|_| "The project file is not readable.")?;
     let mut info = analyze(&d, &|p| Path::new(p).is_file());
     info.capcut_running = capcut_running();
@@ -611,9 +578,7 @@ pub fn write_captions_with(
 ) -> Result<usize, String> {
     let project = check_project_dir(project)?;
     if check_capcut && capcut_running() {
-        return Err(
-            "CapCut is running. Close it completely (check the tray icon), then try again.".into(),
-        );
+        return Err(format!("CapCut is running. {}", platform::CLOSE_CAPCUT));
     }
     let mut staged: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut count = 0;
@@ -671,7 +636,7 @@ pub fn restore_latest_backup(project: &Path) -> Result<usize, String> {
 fn restore_with(project: &Path, check_capcut: bool) -> Result<usize, String> {
     let project = check_project_dir(project)?;
     if check_capcut && capcut_running() {
-        return Err("CapCut is running. Close it completely, then try again.".into());
+        return Err(format!("CapCut is running. {}", platform::CLOSE_CAPCUT));
     }
     let pairs: Vec<(PathBuf, PathBuf)> = draft_files(&project)
         .into_iter()
@@ -803,6 +768,11 @@ mod tests {
         assert!(!validate(&d).is_empty());
     }
 
+    /// A plain local media path on the system the tests run on.
+    fn local(name: &str) -> String {
+        let root = if cfg!(windows) { "C:/v" } else { "/v" };
+        format!("{root}/{name}")
+    }
     fn video(id: &str, path: &str, has_audio: bool) -> Value {
         json!({"id": id, "type": "video", "path": path, "has_audio": has_audio})
     }
@@ -826,9 +796,9 @@ mod tests {
                 seg("leak", "L", (1.0, 1.0), (0.0, 1.0), 0.2, false),
                 seg("silent", "S", (8.0, 1.0), (0.0, 1.0), 1.0, false)]},
             {"type": "text", "segments": []}],
-          "materials": {"videos": [video("A", "C:/v/a.mov", true), video("B", "C:/v/b.mov", true), video("L", "C:/v/leak.mp4", true),
-                                   video("MISSING", "C:/v/missing.mov", true), video("S", "C:/v/silent.mp4", false),
-                                   json!({"id": "P", "type": "photo", "path": "C:/v/p.png"})]}})
+          "materials": {"videos": [video("A", &local("a.mov"), true), video("B", &local("b.mov"), true), video("L", &local("leak.mp4"), true),
+                                   video("MISSING", &local("missing.mov"), true), video("S", &local("silent.mp4"), false),
+                                   json!({"id": "P", "type": "photo", "path": &local("p.png")})]}})
     }
     fn exists(p: &str) -> bool {
         !p.contains("missing")
@@ -923,21 +893,21 @@ mod tests {
 
     #[test]
     fn only_plain_local_media_paths_are_accepted() {
-        for ok in ["C:/v/a.mov", "D:\\clips\\take 1.MP4", "c:/x/y/z.wav"] {
-            assert!(media_path_ok(ok), "should accept {ok}");
+        for ok in [local("a.mov"), local("take 1.MP4"), local("z.wav")] {
+            assert!(media_path_ok(&ok), "should accept {ok}");
         }
         for bad in [
-            "\\\\server\\share\\a.mov",
-            "//server/share/a.mov",
-            "\\\\?\\C:\\a.mov",
-            "C:/v/../../Windows/a.mov",
-            "C:/v/malware.exe",
-            "C:/v/notes.docx",
-            "a.mov",
-            "",
-            "C:/v/a.mov\0.exe",
+            "\\\\server\\share\\a.mov".to_string(),
+            "//server/share/a.mov".into(),
+            local("../../etc/a.mov"),
+            local("malware.exe"),
+            local("notes.docx"),
+            "a.mov".into(),
+            String::new(),
+            local("a.mov\0.exe"),
+            local("a\0.mov"),
         ] {
-            assert!(!media_path_ok(bad), "should reject {bad:?}");
+            assert!(!media_path_ok(&bad), "should reject {bad:?}");
         }
     }
 
@@ -957,32 +927,12 @@ mod tests {
     }
 
     #[test]
-    fn windows_device_names_are_refused_as_media_paths() {
-        for bad in [
-            "C:/con.mov",
-            "C:/clips/NUL.mp4",
-            "D:\\x\\com1.wav",
-            "C:/x/lpt9.mov",
-            "C:/x/aux .mov",
-        ] {
-            assert!(!media_path_ok(bad), "should reject {bad}");
-        }
-        for ok in [
-            "C:/clips/console.mov",
-            "C:/clips/confusion.mp4",
-            "C:/x/aux1.mov",
-        ] {
-            assert!(media_path_ok(ok), "should accept {ok}");
-        }
-    }
-
-    #[test]
     fn a_project_with_an_absurd_number_of_clips_is_refused() {
         let segs: Vec<Value> = (0..(MAX_SEGMENTS + 1))
             .map(|i| seg(&format!("s{i}"), "A", (0.0, 1.0), (0.0, 1.0), 1.0, false))
             .collect();
         let d = json!({"duration": 1_000_000, "tracks": [{"type": "video", "segments": segs}],
-                       "materials": {"videos": [video("A", "C:/v/a.mov", true)]}});
+                       "materials": {"videos": [video("A", &local("a.mov"), true)]}});
         let info = analyze(&d, &exists);
         assert!(info.clips.is_empty());
         assert!(info.problems[0].contains("too many clips"));
@@ -1011,10 +961,10 @@ mod tests {
     #[test]
     fn old_backups_are_pruned_but_the_first_and_the_newest_are_kept() {
         let proj = temp_project("prune");
-        let draft = proj.join("draft_content.json");
+        let draft = proj.join(DRAFT_FILE);
         fs::write(&draft, "{}").unwrap();
         for i in 0..15u64 {
-            let b = proj.join(format!("draft_content.json.bak-{i}"));
+            let b = proj.join(format!("{DRAFT_FILE}.bak-{i}"));
             fs::write(&b, "{}").unwrap();
             set_age(&b, 1000 - i * 10); // bak-0 is the oldest
         }
@@ -1028,14 +978,14 @@ mod tests {
             .collect();
         assert_eq!(left.len(), KEEP_BACKUPS + 1, "{left:?}");
         assert!(
-            left.contains(&"draft_content.json.bak-0".to_string()),
+            left.contains(&format!("{DRAFT_FILE}.bak-0")),
             "the first backup must stay"
         );
         assert!(
-            left.contains(&"draft_content.json.bak-14".to_string()),
+            left.contains(&format!("{DRAFT_FILE}.bak-14")),
             "the newest must stay"
         );
-        assert!(!left.contains(&"draft_content.json.bak-1".to_string()));
+        assert!(!left.contains(&format!("{DRAFT_FILE}.bak-1")));
         assert!(
             proj.join("notes.txt").exists(),
             "unrelated files are never touched"
@@ -1046,10 +996,10 @@ mod tests {
     #[test]
     fn restore_puts_back_the_backup_and_refuses_a_damaged_one() {
         let proj = temp_project("restore");
-        let draft = proj.join("draft_content.json");
+        let draft = proj.join(DRAFT_FILE);
         fs::write(&draft, r#"{"state":"captioned"}"#).unwrap();
         fs::write(
-            proj.join("draft_content.json.bak-1"),
+            proj.join(format!("{DRAFT_FILE}.bak-1")),
             r#"{"state":"original"}"#,
         )
         .unwrap();
@@ -1066,9 +1016,9 @@ mod tests {
 
         // A damaged newest backup stops the restore and leaves the project untouched.
         fs::write(&draft, r#"{"state":"captioned again"}"#).unwrap();
-        let broken = proj.join("draft_content.json.bak-2");
+        let broken = proj.join(format!("{DRAFT_FILE}.bak-2"));
         fs::write(&broken, "{ this is not json").unwrap();
-        set_age(&proj.join("draft_content.json.bak-1"), 500);
+        set_age(&proj.join(format!("{DRAFT_FILE}.bak-1")), 500);
         let err = restore_with(&proj, false).unwrap_err();
         assert!(err.contains("damaged"), "{err}");
         assert_eq!(

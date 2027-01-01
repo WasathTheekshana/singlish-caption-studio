@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     audio,
     draft::{self, Clip},
-    eleven, fonts, secrets, srt, store,
+    eleven, fonts, platform, secrets, srt, store,
     text::{group_tokens, Glossary, Grouping, Token},
     usage::{self, ClipUsage, RequestUsage},
 };
@@ -302,9 +302,7 @@ pub fn run_with(
     stage(emit, "transcribe", "Reading your project");
     let info = draft::inspect(project)?;
     if deps.check_capcut && info.capcut_running {
-        return Err(
-            "CapCut is running. Close it completely (check the tray icon), then try again.".into(),
-        );
+        return Err(format!("CapCut is running. {}", platform::CLOSE_CAPCUT));
     }
     if let Some(p) = info.problems.first() {
         return Err(p.clone());
@@ -582,13 +580,13 @@ mod tests {
                     {"id": "A", "type": "video", "path": p("a.mov"), "has_audio": true},
                     {"id": "B", "type": "video", "path": p("b.mov"), "has_audio": true}],
                     "texts": [], "material_animations": []}});
-            fs::write(project.join("draft_content.json"), draft.to_string()).unwrap();
+            fs::write(project.join(platform::DRAFT_FILE), draft.to_string()).unwrap();
             Self { root, project }
         }
 
         fn captions_in_draft(&self) -> Vec<(String, f64)> {
             let d: Value = serde_json::from_str(
-                &fs::read_to_string(self.project.join("draft_content.json")).unwrap(),
+                &fs::read_to_string(self.project.join(platform::DRAFT_FILE)).unwrap(),
             )
             .unwrap();
             let tr = d["tracks"]
@@ -671,6 +669,48 @@ mod tests {
             save_srt: None,
         };
         run_with(&f.project, selected, &|_| {}, &deps)
+    }
+
+    /// Everything except the paid request, on a real CapCut project, so you can open the result in
+    /// CapCut. Use a throwaway project: it writes sample captions into it. Close CapCut, then run
+    ///   SCS_TEST_PROJECT=0101 cargo test real_capcut_project -- --ignored
+    #[test]
+    #[ignore = "writes to a real CapCut project"]
+    fn a_real_capcut_project_gets_sample_captions() {
+        let Ok(name) = std::env::var("SCS_TEST_PROJECT") else {
+            return;
+        };
+        let installed = fonts::installed();
+        let words = ["ඔයාට", "new", "phone", "එකක්", "ගැන", "කියන්නම්"];
+        let tx = |c: &Clip, s: f64, e: f64| {
+            let wav = audio::extract_wav(Path::new(&c.path), Some((s, e)))?;
+            assert!(wav.len() > 44, "the clip has sound");
+            let step = (e - s) / words.len() as f64;
+            let tokens = words.iter().enumerate().map(|(i, w)| Token {
+                text: w.to_string(),
+                start: s + i as f64 * step,
+                end: s + (i as f64 + 0.9) * step,
+            });
+            Ok(Fetched {
+                tokens: tokens.collect(),
+                cached: true,
+                audio_s: e - s,
+            })
+        };
+        let deps = Deps {
+            transcribe: &tx,
+            style: resolve_style(&store::default_config(&installed), &installed).unwrap(),
+            glossary: Glossary::new(&Default::default()),
+            check_capcut: true,
+            record: None,
+            grouping: Grouping::default(),
+            save_srt: None,
+        };
+        let (project, title) = crate::project_entry(&name).unwrap(); // found in CapCut's own list
+        println!("project: {title}");
+        let (written, skipped) = run_with(&project, None, &|ev| println!("{ev}"), &deps).unwrap();
+        assert!(written > 0);
+        assert_eq!(skipped, 0);
     }
 
     #[test]
@@ -804,7 +844,7 @@ mod tests {
     #[test]
     fn a_transcription_failure_stops_everything_and_changes_nothing() {
         let f = Fixture::new("fail");
-        let before = fs::read(f.project.join("draft_content.json")).unwrap();
+        let before = fs::read(f.project.join(platform::DRAFT_FILE)).unwrap();
         let boom = |_: &Clip, _: f64, _: f64| {
             Err::<Fetched, String>("ElevenLabs is having problems right now.".into())
         };
@@ -812,7 +852,7 @@ mod tests {
             .unwrap_err()
             .contains("problems"));
         assert_eq!(
-            fs::read(f.project.join("draft_content.json")).unwrap(),
+            fs::read(f.project.join(platform::DRAFT_FILE)).unwrap(),
             before
         );
     }
@@ -846,7 +886,7 @@ mod tests {
         };
         let d = json!({"duration": us(4.0), "tracks": [{"type": "video", "segments": [seg("c1", 0.0, 0.0), seg("c2", 2.0, 3.0)]}],
             "materials": {"videos": [{"id": "A", "type": "video", "path": p, "has_audio": true}], "texts": [], "material_animations": []}});
-        fs::write(f.project.join("draft_content.json"), d.to_string()).unwrap();
+        fs::write(f.project.join(platform::DRAFT_FILE), d.to_string()).unwrap();
         let calls = Cell::new(0);
         let tx = fake(&calls);
         run_fixture(&f, None, &tx).unwrap();
@@ -933,7 +973,7 @@ mod tests {
     #[test]
     fn a_failure_after_a_paid_request_still_records_that_request() {
         let f = Fixture::new("usage-partial");
-        let before = fs::read(f.project.join("draft_content.json")).unwrap();
+        let before = fs::read(f.project.join(platform::DRAFT_FILE)).unwrap();
         let calls = Cell::new(0);
         let flaky = |c: &Clip, s: f64, e: f64| {
             if c.name == "b.mov" {
@@ -948,7 +988,7 @@ mod tests {
         assert_eq!(runs[0].billed_requests(), 1);
         assert!(runs[0].clips.is_empty());
         assert_eq!(
-            fs::read(f.project.join("draft_content.json")).unwrap(),
+            fs::read(f.project.join(platform::DRAFT_FILE)).unwrap(),
             before
         );
     }

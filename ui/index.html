@@ -45,7 +45,7 @@
       <label class="field">API key
         <input id="wz-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key here">
       </label>
-      <p class="muted small-text">Stored in Windows Credential Manager on this PC and sent only to ElevenLabs. It is never shown again.</p>
+      <p class="muted small-text" data-mac="Stored in the macOS Keychain on this Mac and sent only to ElevenLabs. It is never shown again.">Stored in Windows Credential Manager on this PC and sent only to ElevenLabs. It is never shown again.</p>
       <p id="wz-key-msg" class="notice" hidden></p>
       <div class="actions">
         <button id="wz-save-key" class="primary small" type="button">Save and test key</button>
@@ -224,7 +224,7 @@
           <button id="acct-save" class="primary small" type="button">Save and test</button>
           <button id="acct-remove" class="secondary" type="button">Remove key</button>
         </div>
-        <p class="muted small-text">Use a key limited to “Speech to Text” with a credit limit. It is stored in Windows Credential Manager.</p>
+        <p class="muted small-text" data-mac="Use a key limited to “Speech to Text” with a credit limit. It is stored in the macOS Keychain.">Use a key limited to “Speech to Text” with a credit limit. It is stored in Windows Credential Manager.</p>
       </fieldset>
     </div>
 
@@ -249,7 +249,7 @@
       <h3>Made by</h3>
       <p>Wasath. I make videos in Sinhala with a lot of English words in them, and I got tired of fixing captions by hand. This is the tool I wanted, shared in case it helps you too.</p>
       <h3>Privacy</h3>
-      <p>The audio of the clips you pick is sent to ElevenLabs to be turned into text. Nothing else leaves your computer. Your key stays in Windows Credential Manager. There is no tracking and no account.</p>
+      <p>The audio of the clips you pick is sent to ElevenLabs to be turned into text. Nothing else leaves your computer. Your key stays in <span data-mac="the macOS Keychain">Windows Credential Manager</span>. There is no tracking and no account.</p>
       <h3>Updates</h3>
       <p id="update-status" class="muted">Checks GitHub for a newer version. Nothing is installed until you press Update.</p>
       <label class="check"><input id="auto-update" type="checkbox"><span>Check for updates when the app starts</span></label>

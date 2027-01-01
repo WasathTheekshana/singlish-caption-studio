@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::platform::{NAME_FORBIDDEN, NAME_MAY_END_WITH_DOT};
+
 const MAX_NAME_CHARS: usize = 80;
 
 /// A project is addressed by its CapCut folder name only, never by a path from the UI.
@@ -10,11 +12,11 @@ pub fn project_name_ok(name: &str) -> bool {
     n > 0
         && n <= MAX_NAME_CHARS
         && !name.starts_with('.')
-        && !name.ends_with(['.', ' '])
+        && (NAME_MAY_END_WITH_DOT || !name.ends_with(['.', ' ']))
         && !name.contains("..")
-        && !name.chars().any(|c| {
-            c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        })
+        && !name
+            .chars()
+            .any(|c| c.is_control() || NAME_FORBIDDEN.contains(c))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -48,7 +50,7 @@ fn in_range(v: f64, lo: f64, hi: f64) -> bool {
     v.is_finite() && v >= lo && v <= hi
 }
 
-/// Fonts must be ones Windows reports as installed; numbers must be sane.
+/// Fonts must be ones the system has installed; numbers must be sane.
 pub fn check_settings(s: &Settings, installed_fonts: &[String]) -> Result<(), String> {
     for (label, lang) in [("Sinhala", &s.sinhala), ("English", &s.english)] {
         if !installed_fonts
@@ -120,11 +122,13 @@ mod tests {
             "a:b",
             ".hidden",
             "x..y",
-            "name.",
-            "a|b",
             "a\nb",
         ] {
             assert!(!project_name_ok(bad), "should reject {bad:?}");
+        }
+        // Fine on a Mac, impossible on Windows.
+        for depends in ["name.", "a|b", "ready?"] {
+            assert_eq!(project_name_ok(depends), !cfg!(windows), "{depends:?}");
         }
         assert!(!project_name_ok(&"a".repeat(81)));
     }

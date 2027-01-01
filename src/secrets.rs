@@ -1,7 +1,9 @@
-//! The ElevenLabs API key lives in Windows Credential Manager, encrypted for the current
-//! user. It is never written to a file, never logged and never sent to the UI.
+//! The ElevenLabs API key lives in Windows Credential Manager or the macOS Keychain, encrypted
+//! for the current user. It is never written to a file, never logged and never sent to the UI.
 
 use keyring::Entry;
+
+use crate::platform::KEY_STORE;
 
 const SERVICE: &str = "Singlish Caption Studio";
 /// Service name used before the app was renamed. A key saved there is moved over on first read.
@@ -9,15 +11,14 @@ const LEGACY_SERVICE: &str = "Caption Studio";
 const ACCOUNT: &str = "ElevenLabs API key";
 
 fn entry(service: &str) -> Result<Entry, String> {
-    Entry::new(service, ACCOUNT)
-        .map_err(|_| "Windows Credential Manager is not available.".to_string())
+    Entry::new(service, ACCOUNT).map_err(|_| format!("Could not open {KEY_STORE}."))
 }
 
 fn read(service: &str) -> Result<Option<String>, String> {
     match entry(service)?.get_password() {
         Ok(k) => Ok(Some(k)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err("Could not read the saved key from Windows Credential Manager.".into()),
+        Err(_) => Err(format!("Could not read the saved key from {KEY_STORE}.")),
     }
 }
 
@@ -54,7 +55,7 @@ pub fn exists() -> bool {
 pub fn set(key: &str) -> Result<(), String> {
     entry(SERVICE)?
         .set_password(key)
-        .map_err(|_| "Could not save the key to Windows Credential Manager.".to_string())
+        .map_err(|_| format!("Could not save the key to {KEY_STORE}."))
 }
 
 pub fn delete() -> Result<(), String> {

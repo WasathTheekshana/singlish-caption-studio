@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the Mac app by the Tauri build. macOS shows these sentences when it asks for access. -->
+<plist version="1.0">
+<dict>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>To save caption files, and to read videos in your Documents folder that your CapCut project uses.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>To read videos on your Desktop that your CapCut project uses.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>To read videos in your Downloads folder that your CapCut project uses.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>To read videos on an external drive that your CapCut project uses.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>To read videos on a network drive that your CapCut project uses.</string>
+</dict>
+</plist>

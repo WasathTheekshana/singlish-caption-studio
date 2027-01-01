@@ -32,24 +32,29 @@ The update is never installed on its own. If a newer version is found, the app s
 
 | What | Where | Notes |
 | --- | --- | --- |
-| ElevenLabs API key | Windows Credential Manager | Encrypted by Windows for your user account. Never written to a file, never shown in the app after you save it. |
-| Settings (fonts, sizes, color, position, price, whether to check for updates) | `%APPDATA%\Singlish Caption Studio\config.json` | |
-| Glossary | `%APPDATA%\Singlish Caption Studio\glossary.json` | |
-| Usage log | `%APPDATA%\Singlish Caption Studio\usage.json` | Seconds, request counts, word counts and clip names. No audio and no caption text. The newest 200 runs are kept. |
-| Transcript cache | `%LOCALAPPDATA%\Singlish Caption Studio Data\cache` | The words and timings ElevenLabs returned, so the same audio is never paid for twice. |
+| ElevenLabs API key | Windows Credential Manager, or the macOS Keychain | Encrypted by the system for your user account. Never written to a file, never shown in the app after you save it. |
+| Settings (fonts, sizes, color, position, price, whether to check for updates) | `config.json` in the settings folder | |
+| Glossary | `glossary.json` in the settings folder | |
+| Usage log | `usage.json` in the settings folder | Seconds, request counts, word counts and clip names. No audio and no caption text. The newest 200 runs are kept. |
+| Transcript cache | The cache folder | The words and timings ElevenLabs returned, so the same audio is never paid for twice. |
 | Caption files (`.srt`) | `Documents\Singlish Caption Studio\Subtitles` | The captions of each project as text, named after the project, so you can upload them with your video. Nothing sends them anywhere. |
-| Project backups | Inside your CapCut project folder, next to `draft_content.json` | Named `draft_content.json.bak-<number>`. |
+| Project backups | Inside your CapCut project folder, next to `draft_content.json` (Windows) or `draft_info.json` (macOS) | Named after that file, ending in `.bak-<number>`. |
 | Browser storage | The app's own web view | Remembers whether you ticked the consent box. |
+
+| | Settings folder | Cache folder |
+| --- | --- | --- |
+| Windows | `%APPDATA%\Singlish Caption Studio` | `%LOCALAPPDATA%\Singlish Caption Studio Data\cache` |
+| macOS | `~/Library/Application Support/Singlish Caption Studio` | `cache` inside the settings folder |
 
 Your video files are never copied, moved or uploaded as files. Only decoded audio from the ticked clips is sent.
 
 ## Deleting your data
 
-- Remove the key in the app under Settings, then Account. You can also delete the "Singlish Caption Studio" entry in Windows Credential Manager.
+- Remove the key in the app under Settings, then Account. You can also delete the "Singlish Caption Studio" entry in Windows Credential Manager, or in the Keychain Access app on a Mac.
 - Clear the usage log in Settings, then Usage.
-- Delete the two folders in the table above to remove settings, glossary and cache.
+- Delete the settings and cache folders listed above to remove settings, glossary and cache.
 - Delete the `Singlish Caption Studio` folder in your Documents to remove the caption files.
-- Delete the `.bak` files in a project folder if you no longer need the backups.
+- Delete the `.bak-<number>` files in a project folder if you no longer need the backups.
 - Uninstalling the app removes the program but leaves your settings, so delete the folders as well if you want everything gone.
 
 To delete what ElevenLabs holds, use your ElevenLabs account.
